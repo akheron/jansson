@@ -89,6 +89,15 @@ void *jsonp_malloc(size_t size) JANSSON_ATTRS((warn_unused_result));
 void *jsonp_realloc(void *ptr, size_t originalSize, size_t newSize)
     JANSSON_ATTRS((warn_unused_result));
 void jsonp_free(void *ptr);
+
+/* Return freed heap pages to the OS when the libc allocator is in use.
+   No-op for custom allocators and for heaps that have not released enough
+   bytes since the previous trim. jsonp_trim_heap_now() trims unconditionally
+   (still a no-op for custom allocators). jsonp_trim_defer() suppresses trims
+   while a bulk free is in progress so the heap is trimmed once at the end. */
+void jsonp_trim_heap(void);
+void jsonp_trim_heap_now(void);
+void jsonp_trim_defer(int defer);
 char *jsonp_strndup(const char *str, size_t len) JANSSON_ATTRS((warn_unused_result));
 
 /* Circular reference check*/

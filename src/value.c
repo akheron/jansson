@@ -612,10 +612,24 @@ int json_array_clear(json_t *json) {
         return -1;
     array = json_to_array(json);
 
+    jsonp_trim_defer(1);
     for (i = 0; i < array->entries; i++)
         json_decref(array->table[i]);
+    jsonp_trim_defer(0);
 
     array->entries = 0;
+
+    /* The cleared array no longer needs its grown table. */
+    if (array->size > 8) {
+        json_t **table = jsonp_malloc(8 * sizeof(json_t *));
+        if (table) {
+            jsonp_free(array->table);
+            array->table = table;
+            array->size = 8;
+        }
+    }
+
+    jsonp_trim_heap();
     return 0;
 }
 
@@ -990,9 +1004,19 @@ json_t *json_null(void) {
 
 /*** deletion ***/
 
+#if defined(__GNUC__) || defined(__clang__)
+static __thread int json_delete_depth;
+#elif defined(_MSC_VER)
+static __declspec(thread) int json_delete_depth;
+#else
+static int json_delete_depth;
+#endif
+
 void json_delete(json_t *json) {
     if (!json)
         return;
+
+    json_delete_depth++;
 
     switch (json_typeof(json)) {
         case JSON_OBJECT:
@@ -1011,10 +1035,13 @@ void json_delete(json_t *json) {
             json_delete_real(json_to_real(json));
             break;
         default:
-            return;
+            break;
     }
 
-    /* json_delete is not called for true, false or null */
+    /* One trim for the whole tree. Nested deletes must not each walk the heap.
+       True, false and null never reach json_delete. */
+    if (--json_delete_depth == 0)
+        jsonp_trim_heap();
 }
 
 /*** equality ***/
