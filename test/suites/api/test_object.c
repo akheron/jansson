@@ -325,6 +325,53 @@ static void test_recursive_updates() {
     json_decref(other);
 }
 
+/* The only reference to other is the one held by object. Overwriting that
+   key must not release other while it is still being iterated. */
+static void test_update_borrowed_other() {
+    json_t *object, *other;
+
+    object = json_pack("{s{sisi}}", "sub", "sub", 1, "other", 2);
+    if (!object)
+        fail("unable to create object");
+
+    other = json_object_get(object, "sub");
+    if (!other)
+        fail("unable to get sub object");
+
+    if (json_object_update(object, other))
+        fail("json_object_update failed");
+
+    if (json_object_size(object) != 2)
+        fail("invalid size after update");
+
+    if (json_integer_value(json_object_get(object, "sub")) != 1)
+        fail("json_object_update failed to overwrite the key");
+
+    json_decref(object);
+
+    object = json_pack("{s{sisi}}", "sub", "sub", 1, "other", 2);
+    other = json_object_get(object, "sub");
+
+    if (json_object_update_existing(object, other))
+        fail("json_object_update_existing failed");
+
+    if (json_object_size(object) != 1)
+        fail("invalid size after update");
+
+    json_decref(object);
+
+    object = json_pack("{s{sisi}}", "sub", "sub", 1, "other", 2);
+    other = json_object_get(object, "sub");
+
+    if (json_object_update_recursive(object, other))
+        fail("json_object_update_recursive failed");
+
+    if (json_object_size(object) != 2)
+        fail("invalid size after update");
+
+    json_decref(object);
+}
+
 static void test_circular() {
     json_t *object1, *object2;
 
@@ -801,6 +848,7 @@ static void run_tests() {
     test_set_many_keys();
     test_conditional_updates();
     test_recursive_updates();
+    test_update_borrowed_other();
     test_circular();
     test_set_nocheck();
     test_iterators();
