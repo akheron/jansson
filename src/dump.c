@@ -37,8 +37,14 @@ struct buffer {
     char *data;
 };
 
-static int dump_to_strbuffer(const char *buffer, size_t size, void *data) {
-    return strbuffer_append_bytes((strbuffer_t *)data, buffer, size);
+static int dump_count(const char *buffer, size_t size, void *data) {
+    size_t *used = (size_t *)data;
+
+    (void)buffer;
+    if (*used > (size_t)-1 - size)
+        return -1;
+    *used += size;
+    return 0;
 }
 
 static int dump_to_buffer(const char *buffer, size_t size, void *data) {
@@ -428,25 +434,33 @@ static int do_dump(const json_t *json, size_t flags, int depth, hashtable_t *par
 }
 
 char *json_dumps(const json_t *json, size_t flags) {
-    strbuffer_t strbuff;
+    size_t needed = 0;
     char *result;
 
-    if (strbuffer_init(&strbuff))
+    /* Size the output exactly. A geometric buffer peaks above the encoded
+       document because the old and new blocks coexist during realloc. */
+    if (json_dump_callback(json, dump_count, &needed, flags))
         return NULL;
 
-    if (json_dump_callback(json, dump_to_strbuffer, (void *)&strbuff, flags))
-        result = NULL;
-    else {
-        char *new_result;
-        result = strbuffer_steal_value(&strbuff);
-        // technically the resizing is not needed.
-        new_result = jsonp_realloc(result, strbuff.size, strbuff.length + 1);
-        if (new_result) { // when realloc fails we just use the original pointer
-            result = new_result;
+    result = jsonp_malloc(needed + 1);
+    if (!result)
+        return NULL;
+
+    {
+        struct buffer out = {needed, 0, result};
+
+        if (json_dump_callback(json, dump_to_buffer, (void *)&out, flags) ||
+            out.used != needed) {
+            jsonp_free(result);
+            return NULL;
         }
     }
 
-    strbuffer_close(&strbuff);
+    result[needed] = '\0';
+
+    if (needed >= (size_t)64 * 1024)
+        jsonp_trim_heap();
+
     return result;
 }
 
