@@ -9,8 +9,26 @@
 #define _GNU_SOURCE
 #endif
 
-#include "strbuffer.h"
+/* Enable the optional bounds annotations in jansson.h when this file is
+ * itself compiled with -fbounds-safety. */
+#if defined(__has_feature)
+#if __has_feature(bounds_safety)
+#include <ptrcheck.h>
+#define JANSSON_ENABLE_BOUNDS_SAFETY_ANNOTATIONS 1
+/* jsonp_malloc() and jsonp_realloc() return unchecked pointers: attach the
+ * size that was requested. */
+#define STRBUFFER_FORGE_BIDI(ptr, len) __unsafe_forge_bidi_indexable(char *, (ptr), (len))
+/* The value is kept NUL terminated by the functions below. */
+#define STRBUFFER_FORGE_NUL(ptr) __unsafe_forge_null_terminated(const char *, (ptr))
+#endif
+#endif
+#ifndef STRBUFFER_FORGE_BIDI
+#define STRBUFFER_FORGE_BIDI(ptr, len) (ptr)
+#define STRBUFFER_FORGE_NUL(ptr)       (ptr)
+#endif
+
 #include "jansson_private.h"
+#include "strbuffer.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,12 +37,21 @@
 #define STRBUFFER_SIZE_MAX ((size_t)(-1))
 
 int strbuffer_init(strbuffer_t *strbuff) {
+    char *value;
+
+    value = STRBUFFER_FORGE_BIDI(jsonp_malloc(STRBUFFER_MIN_SIZE), STRBUFFER_MIN_SIZE);
+    if (!value) {
+        /* Leave the strbuffer empty, so that strbuffer_close() still works. */
+        strbuff->value = NULL;
+        strbuff->size = 0;
+        strbuff->length = 0;
+        return -1;
+    }
+
+    /* Store the value together with its size (see strbuffer.h). */
+    strbuff->value = value;
     strbuff->size = STRBUFFER_MIN_SIZE;
     strbuff->length = 0;
-
-    strbuff->value = jsonp_malloc(strbuff->size);
-    if (!strbuff->value)
-        return -1;
 
     /* initialize to empty */
     strbuff->value[0] = '\0';
@@ -45,11 +72,17 @@ void strbuffer_clear(strbuffer_t *strbuff) {
     strbuff->value[0] = '\0';
 }
 
-const char *strbuffer_value(const strbuffer_t *strbuff) { return strbuff->value; }
+const char *strbuffer_value(const strbuffer_t *strbuff) {
+    return STRBUFFER_FORGE_NUL(strbuff->value);
+}
 
 char *strbuffer_steal_value(strbuffer_t *strbuff) {
     char *result = strbuff->value;
+    size_t size = strbuff->size;
+
+    /* The caller may still read size and length, so keep them. */
     strbuff->value = NULL;
+    strbuff->size = size;
     return result;
 }
 
@@ -57,7 +90,8 @@ int strbuffer_append_byte(strbuffer_t *strbuff, char byte) {
     return strbuffer_append_bytes(strbuff, &byte, 1);
 }
 
-int strbuffer_append_bytes(strbuffer_t *strbuff, const char *data, size_t size) {
+int strbuffer_append_bytes(strbuffer_t *strbuff, const char *JANSSON_COUNTED(size) data,
+                           size_t size) {
     if (size >= strbuff->size - strbuff->length) {
         size_t new_size;
         char *new_value;
@@ -70,7 +104,8 @@ int strbuffer_append_bytes(strbuffer_t *strbuff, const char *data, size_t size) 
 
         new_size = max(strbuff->size * STRBUFFER_FACTOR, strbuff->length + size + 1);
 
-        new_value = jsonp_realloc(strbuff->value, strbuff->size, new_size);
+        new_value = STRBUFFER_FORGE_BIDI(
+            jsonp_realloc(strbuff->value, strbuff->size, new_size), new_size);
         if (!new_value)
             return -1;
 
