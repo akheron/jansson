@@ -1081,6 +1081,12 @@ static int callback_get(void *data) {
         stream->len = stream->callback(stream->data, MAX_BUF_LEN, stream->arg);
         if (stream->len == 0 || stream->len == (size_t)-1)
             return EOF;
+
+        /* The callback is documented to return the number of bytes written,
+           which is at most MAX_BUF_LEN. Clamp the length so that a callback
+           reporting more never makes the reads below run past data. */
+        if (stream->len > MAX_BUF_LEN)
+            stream->len = MAX_BUF_LEN;
     }
 
     c = stream->data[stream->pos];
