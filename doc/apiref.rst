@@ -1708,7 +1708,8 @@ type whose address should be passed.
     is converted to 1 and ``false`` to 0.
 
 ``i`` (integer) [int]
-    Convert a JSON integer to C ``int``.
+    Convert a JSON integer to C ``int``. A value that doesn't fit in an
+    ``int`` results in a ``json_error_numeric_overflow`` error.
 
 ``I`` (integer) [json_int_t]
     Convert a JSON integer to C :type:`json_int_t`.
