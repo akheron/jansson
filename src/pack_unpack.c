@@ -9,6 +9,7 @@
 #include "jansson.h"
 #include "jansson_private.h"
 #include "utf.h"
+#include <limits.h>
 #include <string.h>
 
 typedef struct {
@@ -725,7 +726,9 @@ static int unpack(scanner_t *s, json_t *root, va_list *ap, const char *key) {
             }
             return 0;
 
-        case 'i':
+        case 'i': {
+            json_int_t value;
+
             if (root && !json_is_integer(root)) {
                 set_error(s, "<validation>", json_error_wrong_type,
                           "Expected integer, got %s%s%s", type_name(root),
@@ -733,13 +736,22 @@ static int unpack(scanner_t *s, json_t *root, va_list *ap, const char *key) {
                 return -1;
             }
 
+            value = json_integer_value(root);
+            if (value < INT_MIN || value > INT_MAX) {
+                set_error(s, "<validation>", json_error_numeric_overflow,
+                          "Integer value out of range for int%s%s",
+                          key ? " for key " : "", key ? key : "");
+                return -1;
+            }
+
             if (!(s->flags & JSON_VALIDATE_ONLY)) {
                 int *target = va_arg(*ap, int *);
                 if (root)
-                    *target = (int)json_integer_value(root);
+                    *target = (int)value;
             }
 
             return 0;
+        }
 
         case 'I':
             if (root && !json_is_integer(root)) {
