@@ -228,12 +228,22 @@ static int lex_get(lex_t *lex, json_error_t *error) {
     return stream_get(&lex->stream, error);
 }
 
-static void lex_save(lex_t *lex, int c) { strbuffer_append_byte(&lex->saved_text, c); }
+/* The scanners read the token back from saved_text, so a byte that could not be
+   saved has to stop the scan instead of leaving a short token behind. */
+static int lex_save(lex_t *lex, int c, json_error_t *error) {
+    if (strbuffer_append_byte(&lex->saved_text, c)) {
+        lex->stream.state = STREAM_STATE_ERROR;
+        error_set(error, lex, json_error_out_of_memory, "out of memory");
+        return -1;
+    }
+
+    return 0;
+}
 
 static int lex_get_save(lex_t *lex, json_error_t *error) {
     int c = stream_get(&lex->stream, error);
-    if (c != STREAM_STATE_EOF && c != STREAM_STATE_ERROR)
-        lex_save(lex, c);
+    if (c != STREAM_STATE_EOF && c != STREAM_STATE_ERROR && lex_save(lex, c, error))
+        return STREAM_STATE_ERROR;
     return c;
 }
 
@@ -257,9 +267,10 @@ static void lex_unget_unsave(lex_t *lex, int c) {
     }
 }
 
-static void lex_save_cached(lex_t *lex) {
+static void lex_save_cached(lex_t *lex, json_error_t *error) {
     while (lex->stream.buffer_pos < lex->stream.buffer_len) {
-        lex_save(lex, lex->stream.buffer[lex->stream.buffer_pos]);
+        if (lex_save(lex, lex->stream.buffer[lex->stream.buffer_pos], error))
+            return;
         lex->stream.buffer_pos++;
         lex->stream.position++;
     }
@@ -494,6 +505,9 @@ static int lex_scan_number(lex_t *lex, int c, json_error_t *error) {
         goto out;
     }
 
+    if (c == STREAM_STATE_ERROR)
+        goto out;
+
     if (!(lex->flags & JSON_DECODE_INT_AS_REAL) && c != '.' && c != 'E' && c != 'e') {
         json_int_t intval;
 
@@ -525,7 +539,8 @@ static int lex_scan_number(lex_t *lex, int c, json_error_t *error) {
             lex_unget(lex, c);
             goto out;
         }
-        lex_save(lex, c);
+        if (lex_save(lex, c, error))
+            goto out;
 
         do
             c = lex_get_save(lex, error);
@@ -546,6 +561,9 @@ static int lex_scan_number(lex_t *lex, int c, json_error_t *error) {
             c = lex_get_save(lex, error);
         while (l_isdigit(c));
     }
+
+    if (c == STREAM_STATE_ERROR)
+        goto out;
 
     lex_unget_unsave(lex, c);
 
@@ -590,7 +608,10 @@ static int lex_scan(lex_t *lex, json_error_t *error) {
         goto out;
     }
 
-    lex_save(lex, c);
+    if (lex_save(lex, c, error)) {
+        lex->token = TOKEN_INVALID;
+        goto out;
+    }
 
     if (c == '{' || c == '}' || c == '[' || c == ']' || c == ':' || c == ',')
         lex->token = c;
@@ -627,7 +648,7 @@ static int lex_scan(lex_t *lex, json_error_t *error) {
     else {
         /* save the rest of the input UTF-8 sequence to get an error
            message of valid UTF-8 */
-        lex_save_cached(lex);
+        lex_save_cached(lex, error);
         lex->token = TOKEN_INVALID;
     }
 
