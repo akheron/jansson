@@ -195,6 +195,19 @@ void hashtable_close(hashtable_t *hashtable) {
     jsonp_free(hashtable->buckets);
 }
 
+void hashtable_close_no_decref(hashtable_t *hashtable) {
+    list_t *list, *next;
+    pair_t *pair;
+
+    for (list = hashtable->list.next; list != &hashtable->list; list = next) {
+        next = list->next;
+        pair = list_to_pair(list);
+        jsonp_free(pair);
+    }
+
+    jsonp_free(hashtable->buckets);
+}
+
 static pair_t *init_pair(json_t *value, const char *key, size_t key_len, size_t hash) {
     pair_t *pair;
 

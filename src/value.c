@@ -82,11 +82,6 @@ json_t *json_object(void) {
     return &object->json;
 }
 
-static void json_delete_object(json_object_t *object) {
-    hashtable_close(&object->hashtable);
-    jsonp_free(object);
-}
-
 size_t json_object_size(const json_t *json) {
     json_object_t *object;
 
@@ -238,7 +233,8 @@ int json_object_update_missing(json_t *object, json_t *other) {
     return 0;
 }
 
-int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *parents) {
+int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *parents,
+                               int depth) {
     const char *key;
     size_t key_len;
     json_t *value;
@@ -249,6 +245,9 @@ int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *paren
     if (!json_is_object(object) || !json_is_object(other))
         return -1;
 
+    if (depth >= JSON_PARSER_MAX_DEPTH)
+        return -1;
+
     if (jsonp_loop_check(parents, other, loop_key, sizeof(loop_key), &loop_key_len))
         return -1;
 
@@ -256,7 +255,7 @@ int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *paren
         json_t *v = json_object_getn(object, key, key_len);
 
         if (json_is_object(v) && json_is_object(value)) {
-            if (do_object_update_recursive(v, value, parents)) {
+            if (do_object_update_recursive(v, value, parents, depth + 1)) {
                 res = -1;
                 break;
             }
@@ -279,7 +278,7 @@ int json_object_update_recursive(json_t *object, json_t *other) {
 
     if (hashtable_init(&parents_set))
         return -1;
-    res = do_object_update_recursive(object, other, &parents_set);
+    res = do_object_update_recursive(object, other, &parents_set, 0);
     hashtable_close(&parents_set);
 
     return res;
@@ -446,16 +445,6 @@ json_t *json_array(void) {
     }
 
     return &array->json;
-}
-
-static void json_delete_array(json_array_t *array) {
-    size_t i;
-
-    for (i = 0; i < array->entries; i++)
-        json_decref(array->table[i]);
-
-    jsonp_free(array->table);
-    jsonp_free(array);
 }
 
 size_t json_array_size(const json_t *json) {
@@ -990,16 +979,208 @@ json_t *json_null(void) {
 
 /*** deletion ***/
 
-void json_delete(json_t *json) {
-    if (!json)
+/* Deleting a value used to recurse over its children without any
+   limit: the container deleters called json_decref() on every child,
+   which called json_delete() again. A value nested deeper than the
+   call stack allows overflowed the stack on deletion. Such values
+   cannot come from the parser, which limits the nesting depth, but
+   they can be built with the API (e.g. by appending arrays in a
+   loop), and the json_decref() that eventually releases them is not
+   optional.
+ *
+ * Deletion therefore recurses only up to JSON_DELETE_MAX_DEPTH
+ * levels -- far deeper than any parsed value can be -- and switches
+ * to an iterative algorithm beyond that. The common path allocates
+ * nothing and behaves exactly as before, which the custom allocator
+ * and out-of-memory tests rely on.
+ *
+ * The iterative algorithm collects all values whose refcount has
+ * dropped to zero in a list; walking the list decrements every
+ * child, appending the children that drop to zero in turn, and only
+ * once the walk is complete are the shells of all collected values
+ * freed. A shared child is only decremented, exactly as with
+ * json_decref().
+ *
+ * Freeing the shells only after the walk is what keeps circular
+ * references safe in the iterative path: a cycle member's refcount
+ * can be decremented past zero while its shell is still allocated,
+ * wrapping to the (size_t)-1 sentinel that json_decref() treats as
+ * immortal, so it is never collected twice. */
+
+#define JSON_DELETE_MAX_DEPTH 512
+
+static void json_delete_internal(json_t *json, int depth);
+
+static void delete_child(json_t *child, int depth) {
+    if (child && child->refcount != (size_t)-1 &&
+        JSON_INTERNAL_DECREF(child) == 0)
+        json_delete_internal(child, depth + 1);
+}
+
+static void json_delete_object_recursive(json_t *json, int depth) {
+    json_object_t *object = json_to_object(json);
+    void *iter = json_object_iter(json);
+
+    while (iter) {
+        json_t *child = json_object_iter_value(iter);
+        iter = json_object_iter_next(json, iter);
+        delete_child(child, depth);
+    }
+
+    hashtable_close_no_decref(&object->hashtable);
+    jsonp_free(object);
+}
+
+static void json_delete_array_recursive(json_t *json, int depth) {
+    json_array_t *array = json_to_array(json);
+    size_t i;
+
+    for (i = 0; i < array->entries; i++)
+        delete_child(array->table[i], depth);
+
+    jsonp_free(array->table);
+    jsonp_free(array);
+}
+
+typedef struct {
+    json_t **items;
+    size_t size;
+    size_t capacity;
+} delete_list_t;
+
+static int delete_list_push(delete_list_t *list, json_t *json) {
+    if (list->size == list->capacity) {
+        size_t new_capacity = list->capacity ? list->capacity * 2 : 64;
+        json_t **new_items =
+            jsonp_realloc(list->items, list->capacity * sizeof(json_t *),
+                          new_capacity * sizeof(json_t *));
+        if (!new_items)
+            return -1;
+        list->items = new_items;
+        list->capacity = new_capacity;
+    }
+
+    list->items[list->size++] = json;
+    return 0;
+}
+
+/* Decrement a child's refcount like json_decref() does, but collect
+   it for deletion instead of deleting it right away when the
+   refcount drops to zero. */
+static void delete_queue_child(delete_list_t *list, json_t *child) {
+    if (!child || child->refcount == (size_t)-1)
         return;
+
+    if (JSON_INTERNAL_DECREF(child) == 0 && delete_list_push(list, child) != 0)
+        /* Out of memory while growing the list: delete this subtree
+           directly. This recurses, but only after the list
+           allocation has already failed. */
+        json_delete(child);
+}
+
+static void json_delete_free_shell(json_t *json) {
+    switch (json_typeof(json)) {
+        case JSON_OBJECT: {
+            json_object_t *object = json_to_object(json);
+            hashtable_close_no_decref(&object->hashtable);
+            jsonp_free(object);
+            break;
+        }
+        case JSON_ARRAY: {
+            json_array_t *array = json_to_array(json);
+            jsonp_free(array->table);
+            jsonp_free(array);
+            break;
+        }
+        case JSON_STRING:
+            json_delete_string(json_to_string(json));
+            break;
+        case JSON_INTEGER:
+            json_delete_integer(json_to_integer(json));
+            break;
+        case JSON_REAL:
+            json_delete_real(json_to_real(json));
+            break;
+        default:
+            break;
+    }
+
+    /* json_delete is not called for true, false or null */
+}
+
+static void json_delete_iterative(json_t *json) {
+    delete_list_t list = {NULL, 0, 0};
+    size_t i;
+
+    if (delete_list_push(&list, json) != 0) {
+        /* Out of memory: fall back to the recursive deleters, which
+           do not allocate. Their children flow back through the
+           depth-aware machinery and return here if the allocation
+           starts succeeding again. */
+        switch (json_typeof(json)) {
+            case JSON_OBJECT:
+                json_delete_object_recursive(json, 0);
+                break;
+            case JSON_ARRAY:
+                json_delete_array_recursive(json, 0);
+                break;
+            case JSON_STRING:
+                json_delete_string(json_to_string(json));
+                break;
+            case JSON_INTEGER:
+                json_delete_integer(json_to_integer(json));
+                break;
+            case JSON_REAL:
+                json_delete_real(json_to_real(json));
+                break;
+            default:
+                break;
+        }
+        return;
+    }
+
+    /* Walk the list, decrementing the children of every collected
+       value. Children whose refcount drops to zero are appended to
+       the list and walked in turn. No shell is freed during the
+       walk. */
+    for (i = 0; i < list.size; i++) {
+        json_t *node = list.items[i];
+
+        if (json_is_object(node)) {
+            void *iter = json_object_iter(node);
+            while (iter) {
+                json_t *child = json_object_iter_value(iter);
+                iter = json_object_iter_next(node, iter);
+                delete_queue_child(&list, child);
+            }
+        } else if (json_is_array(node)) {
+            json_array_t *array = json_to_array(node);
+            size_t j;
+
+            for (j = 0; j < array->entries; j++)
+                delete_queue_child(&list, array->table[j]);
+        }
+    }
+
+    /* Free the shells of all collected values. */
+    for (i = 0; i < list.size; i++)
+        json_delete_free_shell(list.items[i]);
+
+    jsonp_free(list.items);
+}
+
+static void json_delete_internal(json_t *json, int depth) {
+    if (depth >= JSON_DELETE_MAX_DEPTH) {
+        json_delete_iterative(json);
+        return;
+    }
 
     switch (json_typeof(json)) {
         case JSON_OBJECT:
-            json_delete_object(json_to_object(json));
+            json_delete_object_recursive(json, depth);
             break;
         case JSON_ARRAY:
-            json_delete_array(json_to_array(json));
+            json_delete_array_recursive(json, depth);
             break;
         case JSON_STRING:
             json_delete_string(json_to_string(json));
@@ -1011,10 +1192,17 @@ void json_delete(json_t *json) {
             json_delete_real(json_to_real(json));
             break;
         default:
-            return;
+            break;
     }
 
     /* json_delete is not called for true, false or null */
+}
+
+void json_delete(json_t *json) {
+    if (!json)
+        return;
+
+    json_delete_internal(json, 0);
 }
 
 /*** equality ***/
