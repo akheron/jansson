@@ -996,16 +996,35 @@ json_t *json_loadf(FILE *input, size_t flags, json_error_t *error) {
 
     result = parse_json(&lex, flags, error);
 
+    if (result != NULL && ferror(input)) {
+        error_set(error, NULL, json_error_cannot_read_file, "read error");
+        json_decref(result);
+        result = NULL;
+    }
+
     lex_close(&lex);
     return result;
 }
 
+typedef struct {
+    int fd;
+    int error;
+} fd_stream_t;
+
 static int fd_get_func(void *data) {
 #ifdef HAVE_UNISTD_H
-    int *fd = data;
+    fd_stream_t *stream = data;
     uint8_t c;
-    if (read(*fd, &c, 1) == 1)
+    int r;
+
+    do {
+        r = read(stream->fd, &c, 1);
+    } while (r < 0 && errno == EINTR);
+
+    if (r == 1)
         return c;
+    if (r < 0)
+        stream->error = errno;
 #endif
     return EOF;
 }
@@ -1014,6 +1033,7 @@ json_t *json_loadfd(int input, size_t flags, json_error_t *error) {
     lex_t lex;
     const char *source;
     json_t *result;
+    fd_stream_t stream_data;
 
 #ifdef HAVE_UNISTD_H
     if (input == STDIN_FILENO)
@@ -1029,10 +1049,20 @@ json_t *json_loadfd(int input, size_t flags, json_error_t *error) {
         return NULL;
     }
 
-    if (lex_init(&lex, fd_get_func, flags, &input))
+    stream_data.fd = input;
+    stream_data.error = 0;
+
+    if (lex_init(&lex, fd_get_func, flags, &stream_data))
         return NULL;
 
     result = parse_json(&lex, flags, error);
+
+    if (result != NULL && stream_data.error != 0) {
+        error_set(error, NULL, json_error_cannot_read_file, "read error: %s",
+                  strerror(stream_data.error));
+        json_decref(result);
+        result = NULL;
+    }
 
     lex_close(&lex);
     return result;
