@@ -205,6 +205,17 @@ static void encode_nul_byte() {
     json_decref(json);
 }
 
+static void encode_unicode_escapes() {
+    json_t *json = json_string("\x1f\xe4\xb8\xad\xf0\x90\x80\x80\xf4\x8f\xbf\xbf");
+    char *result = json_dumps(json, JSON_ENCODE_ANY | JSON_ENSURE_ASCII);
+
+    if (!result || strcmp(result, "\"\\u001F\\u4E2D\\uD800\\uDC00\\uDBFF\\uDFFF\""))
+        fail("json_dumps failed to escape Unicode code points");
+
+    free(result);
+    json_decref(json);
+}
+
 static void dump_file() {
     json_t *json;
     int result;
@@ -337,6 +348,7 @@ static void run_tests() {
     encode_other_than_array_or_object();
     escape_slashes();
     encode_nul_byte();
+    encode_unicode_escapes();
     dump_file();
     dumpb();
     dumpfd();
