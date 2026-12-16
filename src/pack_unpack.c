@@ -722,6 +722,10 @@ static int unpack(scanner_t *s, json_t *root, va_list *ap, const char *key) {
                     if (len_target)
                         *len_target = json_string_length(root);
                 }
+            } else {
+                next_token(s);
+                if (token(s) != '%')
+                    prev_token(s);
             }
             return 0;
 

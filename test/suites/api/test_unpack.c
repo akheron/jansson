@@ -386,6 +386,11 @@ static void run_tests() {
         fail("json_unpack complex value with strict validation failed");
     json_decref(j);
 
+    j = json_pack("[s,{s:s}]", "foo", "bar", "baz");
+    if (json_unpack_ex(j, NULL, JSON_VALIDATE_ONLY, "[s%{s:s%}]", "bar"))
+        fail("json_unpack string with length validation failed");
+    json_decref(j);
+
     /* ! and * must be last */
     j = json_pack("[ii]", 1, 2);
     if (!json_unpack_ex(j, &error, 0, "[i!i]", &i1, &i2))
