@@ -38,6 +38,14 @@ jobs:
           CFLAGS: -Werror
         run: ./configure --enable-dtoa=${{ matrix.dtoa }}
       - run: make check
+      - name: Check the distribution after an in-tree test run
+        if: matrix.os == 'ubuntu-latest' && matrix.cc == 'gcc' && matrix.dtoa == 'yes'
+        run: |
+          make distdir distdir=dist
+          test -x dist/scripts/clang-format
+          test -x dist/scripts/clang-format-check
+          test ! -e dist/scripts/clang-format-check.log
+          test ! -e dist/scripts/clang-format-check.trs
 
   cmake:
     strategy:
