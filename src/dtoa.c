@@ -78,6 +78,22 @@
 #define MALLOC jsonp_malloc
 #define FREE jsonp_free
 
+/* dtoa() carries scratch state between calls: the Bigint free list and the
+ * cached powers of five in TI0, and the private_mem arena they are carved
+ * from.  Upstream serializes those with MULTIPLE_THREADS, which wants a lock
+ * and a thread numbering scheme that Jansson doesn't have, so give every
+ * thread its own copy instead.
+ */
+#if defined(_MSC_VER)
+#  define JSON_THREAD_LOCAL __declspec(thread)
+#elif defined(__GNUC__) || defined(__clang__) || defined(__SUNPRO_C)
+#  define JSON_THREAD_LOCAL __thread
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#  define JSON_THREAD_LOCAL _Thread_local
+#else
+#  define JSON_THREAD_LOCAL /* nothing */
+#endif
+
 /*
  * #define IEEE_8087 for IEEE-arithmetic machines where the least
  *	significant byte has the lowest address.
@@ -284,7 +300,11 @@ extern void *REALLOC(void*,size_t);
 #define PRIVATE_MEM 2304
 #endif
 #define PRIVATE_mem ((PRIVATE_MEM+sizeof(double)-1)/sizeof(double))
-static double private_mem[PRIVATE_mem], *pmem_next = private_mem;
+static JSON_THREAD_LOCAL double private_mem[PRIVATE_mem];
+/* The address of a thread-local object is not a constant expression, so
+ * Balloc() points this at private_mem on first use instead.
+ */
+static JSON_THREAD_LOCAL double *pmem_next;
 #endif
 
 #undef IEEE_Arith
@@ -1537,7 +1557,7 @@ ThInfo {
 	Bigint *P5s;
 	} ThInfo;
 
- static ThInfo TI0;
+ static JSON_THREAD_LOCAL ThInfo TI0;
 
 #ifdef MULTIPLE_THREADS
  static ThInfo *TI1;
@@ -1611,6 +1631,8 @@ Balloc(int k MTd)
 #ifdef Omit_Private_Memory
 		rv = (Bigint *)MALLOC(sizeof(Bigint) + (x-1)*sizeof(ULong));
 #else
+		if (!pmem_next)
+			pmem_next = private_mem;
 		len = (sizeof(Bigint) + (x-1)*sizeof(ULong) + sizeof(double) - 1)
 			/sizeof(double);
 		if (k <= Kmax && (unsigned long)(pmem_next - private_mem + len) <= PRIVATE_mem
@@ -4911,7 +4933,7 @@ strtod__unused(const char *s00, char **se)
 	}
 
 #ifndef MULTIPLE_THREADS
- static char *dtoa_result;
+ static JSON_THREAD_LOCAL char *dtoa_result;
 #endif
 
  static char *
