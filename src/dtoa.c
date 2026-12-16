@@ -1527,10 +1527,20 @@ extern "C" char *dtoa(double d, int mode, int ndigits,
 Bigint {
 	struct Bigint *next;
 	int k, maxwds, sign, wds;
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+	ULong x[];
+#else
 	ULong x[1];
+#endif
 	};
 
  typedef struct Bigint Bigint;
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+#define BIGINT_HEADER_SIZE sizeof(Bigint)
+#else
+#define BIGINT_HEADER_SIZE (sizeof(Bigint) - sizeof(ULong))
+#endif
  typedef struct
 ThInfo {
 	Bigint *Freelist[Kmax+1];
@@ -1609,9 +1619,9 @@ Balloc(int k MTd)
 	else {
 		x = 1 << k;
 #ifdef Omit_Private_Memory
-		rv = (Bigint *)MALLOC(sizeof(Bigint) + (x-1)*sizeof(ULong));
+		rv = (Bigint *)MALLOC(BIGINT_HEADER_SIZE + x*sizeof(ULong));
 #else
-		len = (sizeof(Bigint) + (x-1)*sizeof(ULong) + sizeof(double) - 1)
+		len = (BIGINT_HEADER_SIZE + x*sizeof(ULong) + sizeof(double) - 1)
 			/sizeof(double);
 		if (k <= Kmax && (unsigned long)(pmem_next - private_mem + len) <= PRIVATE_mem
 #ifdef MULTIPLE_THREADS
@@ -4921,7 +4931,7 @@ rv_alloc(int i MTd)
 
 	j = sizeof(ULong);
 	for(k = 0;
-		sizeof(Bigint) - sizeof(ULong) - sizeof(int) + j <= (size_t)i;
+		BIGINT_HEADER_SIZE - sizeof(int) + j <= (size_t)i;
 		j <<= 1)
 			k++;
 	r = (int*)Balloc(k MTa);
@@ -5336,7 +5346,7 @@ dtoa_r(double dd, int mode, int ndigits, int *decpt, int *sign, char **rve, char
 		}
 	if (!buf) {
 		buf = rv_alloc(i MTb);
-		blen = sizeof(Bigint) + ((1 << ((int*)buf)[-1]) - 1)*sizeof(ULong) - sizeof(int);
+		blen = BIGINT_HEADER_SIZE + (1 << ((int*)buf)[-1])*sizeof(ULong) - sizeof(int);
 		}
 	else if (blen <= (size_t)i) {
 		buf = 0;

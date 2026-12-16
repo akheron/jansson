@@ -152,6 +152,35 @@ static void test_multibyte_decimal_point(void) {
 }
 #endif
 
+static void test_bigint_storage(void) {
+    static const double values[] = {
+        29006543789128832.0,
+        -29006543789128832.0,
+        1.7976931348623157e308,
+        2.2250738585072014e-308,
+        4.9406564584124654e-324,
+        0.1,
+        1e-100,
+        1e100,
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
+        json_t *number = json_real(values[i]);
+        char *dumped = json_dumps(number, JSON_ENCODE_ANY);
+        json_t *reloaded;
+
+        if (!dumped)
+            fail("could not dump a real using Bigint storage");
+        reloaded = json_loads(dumped, JSON_DECODE_ANY, NULL);
+        if (!json_is_real(reloaded) || json_real_value(reloaded) != values[i])
+            fail("real did not round-trip through Bigint storage");
+        json_decref(reloaded);
+        free(dumped);
+        json_decref(number);
+    }
+}
+
 static void run_tests() {
     json_t *integer, *real;
     json_int_t i;
@@ -202,6 +231,7 @@ static void run_tests() {
     test_inifity();
 #endif
     test_bad_args();
+    test_bigint_storage();
 #if !defined(HAVE_CONFIG_H) || (HAVE_LOCALE_H && defined(HAVE_SETLOCALE))
     test_multibyte_decimal_point();
 #endif
