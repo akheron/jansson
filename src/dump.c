@@ -93,6 +93,16 @@ static int dump_indent(size_t flags, int depth, int space, json_dump_callback_t 
     return 0;
 }
 
+static void escape_code_unit(char *dest, unsigned int unit) {
+    static const char hex[] = "0123456789ABCDEF";
+    dest[0] = '\\';
+    dest[1] = 'u';
+    dest[2] = hex[(unit >> 12) & 0xf];
+    dest[3] = hex[(unit >> 8) & 0xf];
+    dest[4] = hex[(unit >> 4) & 0xf];
+    dest[5] = hex[unit & 0xf];
+}
+
 static int dump_string(const char *str, size_t len, json_dump_callback_t dump, void *data,
                        size_t flags) {
     const char *pos, *end, *lim;
@@ -105,7 +115,7 @@ static int dump_string(const char *str, size_t len, json_dump_callback_t dump, v
     lim = str + len;
     while (1) {
         const char *text;
-        char seq[13];
+        char seq[12];
         int length;
 
         while (end < lim) {
@@ -166,7 +176,7 @@ static int dump_string(const char *str, size_t len, json_dump_callback_t dump, v
             default: {
                 /* codepoint is in BMP */
                 if (codepoint < 0x10000) {
-                    snprintf(seq, sizeof(seq), "\\u%04X", (unsigned int)codepoint);
+                    escape_code_unit(seq, codepoint);
                     length = 6;
                 }
 
@@ -178,8 +188,8 @@ static int dump_string(const char *str, size_t len, json_dump_callback_t dump, v
                     first = 0xD800 | ((codepoint & 0xffc00) >> 10);
                     last = 0xDC00 | (codepoint & 0x003ff);
 
-                    snprintf(seq, sizeof(seq), "\\u%04X\\u%04X", (unsigned int)first,
-                             (unsigned int)last);
+                    escape_code_unit(seq, first);
+                    escape_code_unit(seq + 6, last);
                     length = 12;
                 }
 
