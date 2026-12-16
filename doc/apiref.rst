@@ -675,6 +675,13 @@ fixed-length key variants returns -1.
    not a JSON object, or on error. A key whose value is JSON null
    returns a non-*NULL* pointer for which :func:`json_is_null()` is true.
 
+.. function:: json_t *json_object_get_path(const json_t* object, size_t depth, ...)
+
+   .. refcounting:: borrow
+
+   Get a value corresponding to the path from *object*. Returns *NULL* if
+   the object is not found and on error.
+   
 .. function:: json_t *json_object_getn(const json_t *object, const char *key, size_t key_len)
 
    .. refcounting:: borrow
