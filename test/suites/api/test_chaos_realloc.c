@@ -93,6 +93,21 @@ int dump_chaos_callback(const char *buffer, size_t size, void *data) {
     return 0;
 }
 
+/* A failed insert must make json_copy() fail too, not return a copy that
+   silently lacks items. */
+static int copy_is_partial(json_t *src) {
+    int partial;
+    json_t *copy = json_copy(src);
+
+    if (!copy)
+        return 0;
+
+    partial = !json_equal(copy, src);
+    json_decref(copy);
+
+    return partial;
+}
+
 static void test_chaos_realloc() {
     json_malloc_t orig_malloc;
     json_realloc_t orig_realloc;
@@ -165,6 +180,16 @@ static void test_chaos_realloc() {
 
     chaos_loop(json_array_extend(arr1, arr2), , );
     chaos_loop(json_string_set_nocheck(txt, "test"), , );
+
+    for (chaos_fail = 0; chaos_fail <= CHAOS_MAX_FAILURE; chaos_fail++) {
+        chaos_pos = 0;
+        if (copy_is_partial(obj))
+            fail("json_copy() returned an incomplete object");
+
+        chaos_pos = 0;
+        if (copy_is_partial(arr1))
+            fail("json_copy() returned an incomplete array");
+    }
 
     json_set_alloc_funcs2(orig_malloc, orig_realloc, orig_free);
 
