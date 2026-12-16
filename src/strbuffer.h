@@ -27,6 +27,11 @@ const char *strbuffer_value(const strbuffer_t *strbuff);
 /* Steal the value and close the strbuffer */
 char *strbuffer_steal_value(strbuffer_t *strbuff);
 
+/* NUL-terminate at length, shrink to length+1, detach the buffer and
+   reinitialize strbuff with a small empty buffer. *out receives the
+   detached string. Returns -1 on OOM; strbuff is left unchanged then. */
+int strbuffer_steal_exact(strbuffer_t *strbuff, size_t length, char **out);
+
 int strbuffer_append_byte(strbuffer_t *strbuff, char byte);
 int strbuffer_append_bytes(strbuffer_t *strbuff, const char *data, size_t size);
 

@@ -280,7 +280,21 @@ int hashtable_del(hashtable_t *hashtable, const char *key, size_t key_len) {
 void hashtable_clear(hashtable_t *hashtable) {
     size_t i;
 
+    jsonp_trim_defer(1);
     hashtable_do_clear(hashtable);
+    jsonp_trim_defer(0);
+
+    /* An empty table does not need the grown bucket array. Allocate the
+       small replacement first so a failure leaves the old array in place. */
+    if (hashtable->order != INITIAL_HASHTABLE_ORDER) {
+        bucket_t *buckets =
+            jsonp_malloc(hashsize(INITIAL_HASHTABLE_ORDER) * sizeof(bucket_t));
+        if (buckets) {
+            jsonp_free(hashtable->buckets);
+            hashtable->buckets = buckets;
+            hashtable->order = INITIAL_HASHTABLE_ORDER;
+        }
+    }
 
     for (i = 0; i < hashsize(hashtable->order); i++) {
         hashtable->buckets[i].first = hashtable->buckets[i].last = &hashtable->list;
@@ -289,6 +303,7 @@ void hashtable_clear(hashtable_t *hashtable) {
     list_init(&hashtable->list);
     list_init(&hashtable->ordered_list);
     hashtable->size = 0;
+    jsonp_trim_heap();
 }
 
 void *hashtable_iter(hashtable_t *hashtable) {

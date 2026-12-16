@@ -294,10 +294,119 @@ static int32_t decode_unicode_escape(const char *str) {
     return value;
 }
 
+/* Validate (apply == 0) or decode (apply == 1) a scanned string in place.
+   The decoded form is never longer than the source, and the write cursor
+   stays behind the read cursor, so a second buffer is not required. The
+   validate pass leaves saved_text intact for error context. */
+static int lex_string_decode(lex_t *lex, json_error_t *error, int apply, size_t *out_len) {
+    char *buf = (char *)strbuffer_value(&lex->saved_text);
+    char *p = buf + 1;
+    char *t = buf;
+
+    while (*p != '"') {
+        if (*p == '\\') {
+            p++;
+            if (*p == 'u') {
+                size_t length;
+                int32_t value;
+
+                value = decode_unicode_escape(p);
+                if (value < 0) {
+                    error_set(error, lex, json_error_invalid_syntax,
+                              "invalid Unicode escape '%.6s'", p - 1);
+                    return -1;
+                }
+                p += 5;
+
+                if (0xD800 <= value && value <= 0xDBFF) {
+                    /* surrogate pair */
+                    if (*p == '\\' && *(p + 1) == 'u') {
+                        int32_t value2 = decode_unicode_escape(++p);
+                        if (value2 < 0) {
+                            error_set(error, lex, json_error_invalid_syntax,
+                                      "invalid Unicode escape '%.6s'", p - 1);
+                            return -1;
+                        }
+                        p += 5;
+
+                        if (0xDC00 <= value2 && value2 <= 0xDFFF) {
+                            /* valid second surrogate */
+                            value =
+                                ((value - 0xD800) << 10) + (value2 - 0xDC00) + 0x10000;
+                        } else {
+                            /* invalid second surrogate */
+                            error_set(error, lex, json_error_invalid_syntax,
+                                      "invalid Unicode '\\u%04X\\u%04X'", value, value2);
+                            return -1;
+                        }
+                    } else {
+                        /* no second surrogate */
+                        error_set(error, lex, json_error_invalid_syntax,
+                                  "invalid Unicode '\\u%04X'", value);
+                        return -1;
+                    }
+                } else if (0xDC00 <= value && value <= 0xDFFF) {
+                    error_set(error, lex, json_error_invalid_syntax,
+                              "invalid Unicode '\\u%04X'", value);
+                    return -1;
+                }
+
+                if (apply) {
+                    if (utf8_encode(value, t, &length))
+                        assert(0);
+                    t += length;
+                }
+            } else {
+                char decoded;
+
+                switch (*p) {
+                    case '"':
+                    case '\\':
+                    case '/':
+                        decoded = *p;
+                        break;
+                    case 'b':
+                        decoded = '\b';
+                        break;
+                    case 'f':
+                        decoded = '\f';
+                        break;
+                    case 'n':
+                        decoded = '\n';
+                        break;
+                    case 'r':
+                        decoded = '\r';
+                        break;
+                    case 't':
+                        decoded = '\t';
+                        break;
+                    default:
+                        assert(0);
+                        decoded = '\0';
+                        break;
+                }
+                if (apply)
+                    *t = decoded;
+                t++;
+                p++;
+            }
+        } else {
+            if (apply)
+                *t = *p;
+            t++;
+            p++;
+        }
+    }
+
+    if (apply)
+        *t = '\0';
+    if (out_len)
+        *out_len = (size_t)(t - buf);
+    return 0;
+}
+
 static void lex_scan_string(lex_t *lex, json_error_t *error) {
     int c;
-    const char *p;
-    char *t;
     int i;
 
     lex->value.string.val = NULL;
@@ -349,107 +458,42 @@ static void lex_scan_string(lex_t *lex, json_error_t *error) {
             c = lex_get_save(lex, error);
     }
 
-    /* the actual value is at most of the same length as the source
-       string, because:
-         - shortcut escapes (e.g. "\t") (length 2) are converted to 1 byte
-         - a single \uXXXX escape (length 6) is converted to at most 3 bytes
-         - two \uXXXX escapes (length 12) forming an UTF-16 surrogate pair
-           are converted to 4 bytes
-    */
-    t = jsonp_malloc(lex->saved_text.length + 1);
-    if (!t) {
-        /* this is not very nice, since TOKEN_INVALID is returned */
+    /* Decode in place. The source is at most as long as the raw token:
+         - shortcut escapes (e.g. "\t") (length 2) become 1 byte
+         - a single \uXXXX escape (length 6) becomes at most 3 bytes
+         - two \uXXXX escapes (length 12) forming a surrogate pair become 4 bytes
+       Validate first so a syntax error still reports the original token.
+       error_set() reads saved_text after the scan returns, so keep the raw
+       token when it is short enough to be shown and a non-empty stand-in
+       when it is longer (the text itself is not included then). */
+    if (lex_string_decode(lex, error, 0, NULL))
         goto out;
+
+    {
+        size_t raw_len = lex->saved_text.length;
+        size_t keep = raw_len < 20 ? raw_len : 20;
+        char prefix[20];
+        size_t len = 0;
+        char *val = NULL;
+
+        memcpy(prefix, strbuffer_value(&lex->saved_text), keep);
+
+        if (lex_string_decode(lex, error, 1, &len))
+            goto out;
+        if (strbuffer_steal_exact(&lex->saved_text, len, &val))
+            goto out;
+
+        lex->value.string.val = val;
+        lex->value.string.len = len;
+
+        if (raw_len <= 20) {
+            if (strbuffer_append_bytes(&lex->saved_text, prefix, raw_len))
+                goto out;
+        } else if (strbuffer_append_bytes(&lex->saved_text, prefix, keep) ||
+                   strbuffer_append_byte(&lex->saved_text, 'x')) {
+            goto out;
+        }
     }
-    lex->value.string.val = t;
-
-    /* + 1 to skip the " */
-    p = strbuffer_value(&lex->saved_text) + 1;
-
-    while (*p != '"') {
-        if (*p == '\\') {
-            p++;
-            if (*p == 'u') {
-                size_t length;
-                int32_t value;
-
-                value = decode_unicode_escape(p);
-                if (value < 0) {
-                    error_set(error, lex, json_error_invalid_syntax,
-                              "invalid Unicode escape '%.6s'", p - 1);
-                    goto out;
-                }
-                p += 5;
-
-                if (0xD800 <= value && value <= 0xDBFF) {
-                    /* surrogate pair */
-                    if (*p == '\\' && *(p + 1) == 'u') {
-                        int32_t value2 = decode_unicode_escape(++p);
-                        if (value2 < 0) {
-                            error_set(error, lex, json_error_invalid_syntax,
-                                      "invalid Unicode escape '%.6s'", p - 1);
-                            goto out;
-                        }
-                        p += 5;
-
-                        if (0xDC00 <= value2 && value2 <= 0xDFFF) {
-                            /* valid second surrogate */
-                            value =
-                                ((value - 0xD800) << 10) + (value2 - 0xDC00) + 0x10000;
-                        } else {
-                            /* invalid second surrogate */
-                            error_set(error, lex, json_error_invalid_syntax,
-                                      "invalid Unicode '\\u%04X\\u%04X'", value, value2);
-                            goto out;
-                        }
-                    } else {
-                        /* no second surrogate */
-                        error_set(error, lex, json_error_invalid_syntax,
-                                  "invalid Unicode '\\u%04X'", value);
-                        goto out;
-                    }
-                } else if (0xDC00 <= value && value <= 0xDFFF) {
-                    error_set(error, lex, json_error_invalid_syntax,
-                              "invalid Unicode '\\u%04X'", value);
-                    goto out;
-                }
-
-                if (utf8_encode(value, t, &length))
-                    assert(0);
-                t += length;
-            } else {
-                switch (*p) {
-                    case '"':
-                    case '\\':
-                    case '/':
-                        *t = *p;
-                        break;
-                    case 'b':
-                        *t = '\b';
-                        break;
-                    case 'f':
-                        *t = '\f';
-                        break;
-                    case 'n':
-                        *t = '\n';
-                        break;
-                    case 'r':
-                        *t = '\r';
-                        break;
-                    case 't':
-                        *t = '\t';
-                        break;
-                    default:
-                        assert(0);
-                }
-                t++;
-                p++;
-            }
-        } else
-            *(t++) = *(p++);
-    }
-    *t = '\0';
-    lex->value.string.len = t - lex->value.string.val;
     lex->token = TOKEN_STRING;
     return;
 
@@ -660,6 +704,9 @@ static void lex_close(lex_t *lex) {
     if (lex->token == TOKEN_STRING)
         lex_free_string(lex);
     strbuffer_close(&lex->saved_text);
+    /* Lexer scratch and rehash leftovers are free now; give pages back while
+       the parsed value is still held. */
+    jsonp_trim_heap();
 }
 
 /*** parser ***/
