@@ -986,7 +986,7 @@ this struct.
       not available.
 
       The last byte of this array contains a numeric error code.  Use
-      :func:`json_error_code()` to extract this code.
+      :ref:`json_error_code() <json-error-code-function>` to extract this code.
 
    .. member:: char source[]
 
@@ -1115,7 +1115,14 @@ in which case no error information is returned to the caller.
 
    .. versionadded:: 2.11
 
+.. Sphinx assigns the same C target to the enum and the function.
+   Give the function its own label and index entry.
+
+.. index:: single: json_error_code (C function)
+.. _json-error-code-function:
+
 .. c:function:: enum json_error_code json_error_code(const json_error_t *error)
+   :noindexentry:
 
    Returns the error code embedded in ``error->text``.
 
