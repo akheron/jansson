@@ -66,6 +66,17 @@ int hashtable_init(hashtable_t *hashtable) JANSSON_ATTRS((warn_unused_result));
 void hashtable_close(hashtable_t *hashtable);
 
 /**
+ * hashtable_close_no_decref - Release all resources used by a hashtable object
+ *
+ * @hashtable: The hashtable
+ *
+ * Like hashtable_close(), but the values are not decref'ed. The caller
+ * must already have detached or otherwise taken ownership of all
+ * values. Used by the iterative json_delete().
+ */
+void hashtable_close_no_decref(hashtable_t *hashtable);
+
+/**
  * hashtable_set - Add/modify value in hashtable
  *
  * @hashtable: The hashtable object
