@@ -194,16 +194,25 @@ int json_object_update(json_t *object, json_t *other) {
     const char *key;
     size_t key_len;
     json_t *value;
+    int res = 0;
 
     if (!json_is_object(object) || !json_is_object(other))
         return -1;
 
+    /* Overwriting a key of object can drop the last reference to other,
+       so keep one for the duration of the iteration. */
+    json_incref(other);
+
     json_object_keylen_foreach(other, key, key_len, value) {
-        if (json_object_setn_nocheck(object, key, key_len, value))
-            return -1;
+        if (json_object_setn_nocheck(object, key, key_len, value)) {
+            res = -1;
+            break;
+        }
     }
 
-    return 0;
+    json_decref(other);
+
+    return res;
 }
 
 int json_object_update_existing(json_t *object, json_t *other) {
@@ -214,10 +223,14 @@ int json_object_update_existing(json_t *object, json_t *other) {
     if (!json_is_object(object) || !json_is_object(other))
         return -1;
 
+    json_incref(other);
+
     json_object_keylen_foreach(other, key, key_len, value) {
         if (json_object_getn(object, key, key_len))
             json_object_setn_nocheck(object, key, key_len, value);
     }
+
+    json_decref(other);
 
     return 0;
 }
@@ -252,6 +265,8 @@ int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *paren
     if (jsonp_loop_check(parents, other, loop_key, sizeof(loop_key), &loop_key_len))
         return -1;
 
+    json_incref(other);
+
     json_object_keylen_foreach(other, key, key_len, value) {
         json_t *v = json_object_getn(object, key, key_len);
 
@@ -267,6 +282,8 @@ int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *paren
             }
         }
     }
+
+    json_decref(other);
 
     hashtable_del(parents, loop_key, loop_key_len);
 
