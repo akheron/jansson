@@ -384,9 +384,9 @@ if (JANSSON_BUILD_DOCS)
       message(WARNING "Sphinx not found. Cannot generate documentation!
       Set -DJANSSON_BUILD_DOCS=OFF to get rid of this message.")
    else()
-      if (Sphinx_VERSION_STRING VERSION_LESS 1.0)
+      if (Sphinx_VERSION_STRING VERSION_LESS 3.2)
          message(WARNING "Your Sphinx version is too old!
-               This project requires Sphinx v1.0 or above to produce
+               This project requires Sphinx v3.2 or above to produce
                proper documentation (you have v${Sphinx_VERSION_STRING}).
                You will get output but it will have errors.")
       endif()

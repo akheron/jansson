@@ -1030,6 +1030,9 @@ success. See :ref:`apiref-decoding` for more info.
 All functions also accept *NULL* as the :type:`json_error_t` pointer,
 in which case no error information is returned to the caller.
 
+.. Link the function with :ref:`json_error_code() <json-error-code-function>`.
+   :func:`json_error_code` would link to this enum.
+
 .. c:enum:: json_error_code
 
    An enumeration containing numeric error codes.  The following errors are
