@@ -530,12 +530,20 @@ static json_t **json_array_grow(json_array_t *array, size_t amount) {
     size_t new_size;
     json_t **old_table, **new_table;
 
+    /* avoid integer overflow */
+    if (amount > (size_t)(-1) - array->entries)
+        return NULL;
     if (array->entries + amount <= array->size)
         return array->table;
+    if (array->size > (size_t)(-1) / 2 ||
+        array->size > (size_t)(-1) - amount)
+        return NULL;
 
     old_table = array->table;
 
     new_size = max(array->size + amount, array->size * 2);
+    if (new_size > (size_t)(-1) / sizeof(json_t *))
+        return NULL;
     new_table = jsonp_realloc(old_table, array->size * sizeof(json_t *),
                               new_size * sizeof(json_t *));
     if (!new_table)
