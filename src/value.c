@@ -251,7 +251,8 @@ int json_object_update_missing(json_t *object, json_t *other) {
     return 0;
 }
 
-int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *parents) {
+int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *parents,
+                               int depth) {
     const char *key;
     size_t key_len;
     json_t *value;
@@ -260,6 +261,9 @@ int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *paren
     size_t loop_key_len;
 
     if (!json_is_object(object) || !json_is_object(other))
+        return -1;
+
+    if (depth >= JSON_PARSER_MAX_DEPTH)
         return -1;
 
     if (jsonp_loop_check(parents, other, loop_key, sizeof(loop_key), &loop_key_len))
@@ -271,7 +275,7 @@ int do_object_update_recursive(json_t *object, json_t *other, hashtable_t *paren
         json_t *v = json_object_getn(object, key, key_len);
 
         if (json_is_object(v) && json_is_object(value)) {
-            if (do_object_update_recursive(v, value, parents)) {
+            if (do_object_update_recursive(v, value, parents, depth + 1)) {
                 res = -1;
                 break;
             }
@@ -296,7 +300,7 @@ int json_object_update_recursive(json_t *object, json_t *other) {
 
     if (hashtable_init(&parents_set))
         return -1;
-    res = do_object_update_recursive(object, other, &parents_set);
+    res = do_object_update_recursive(object, other, &parents_set, 0);
     hashtable_close(&parents_set);
 
     return res;

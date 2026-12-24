@@ -325,6 +325,43 @@ static void test_recursive_updates() {
     json_decref(other);
 }
 
+static json_t *build_nested_object(int depth) {
+    json_t *object = json_object();
+    int i;
+
+    for (i = 1; i < depth; i++) {
+        json_t *outer = json_object();
+        json_object_set_new(outer, "a", object);
+        object = outer;
+    }
+
+    return object;
+}
+
+static void test_recursive_update_max_depth(void) {
+    json_t *object;
+    json_t *other;
+
+    object = build_nested_object(JSON_PARSER_MAX_DEPTH);
+    other = build_nested_object(JSON_PARSER_MAX_DEPTH);
+
+    if (json_object_update_recursive(object, other))
+        fail("json_object_update_recursive failed at the maximum depth!");
+
+    json_decref(object);
+    json_decref(other);
+
+    object = build_nested_object(JSON_PARSER_MAX_DEPTH + 100);
+    other = build_nested_object(JSON_PARSER_MAX_DEPTH + 100);
+
+    if (!json_object_update_recursive(object, other))
+        fail("json_object_update_recursive didn't fail for a too deeply nested "
+             "structure!");
+
+    json_decref(object);
+    json_decref(other);
+}
+
 /* The only reference to other is the one held by object. Overwriting that
    key must not release other while it is still being iterated. */
 static void test_update_borrowed_other() {
@@ -848,6 +885,7 @@ static void run_tests() {
     test_set_many_keys();
     test_conditional_updates();
     test_recursive_updates();
+    test_recursive_update_max_depth();
     test_update_borrowed_other();
     test_circular();
     test_set_nocheck();
