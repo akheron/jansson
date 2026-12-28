@@ -12,6 +12,7 @@
 #include "jansson_private.h"
 
 #include <assert.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,10 +62,32 @@ static int dump_to_file(const char *buffer, size_t size, void *data) {
 static int dump_to_fd(const char *buffer, size_t size, void *data) {
 #ifdef HAVE_UNISTD_H
     int *dest = (int *)data;
-    if (write(*dest, buffer, size) == (ssize_t)size)
-        return 0;
-#endif
+    size_t written = 0;
+
+    /* write() may transfer fewer bytes than requested, and it fails with
+     * EINTR when a signal arrives before any byte is transferred. Retry in
+     * both cases so that an interrupted or partially written document is
+     * not reported as an error after half of it has reached the fd. */
+    while (written < size) {
+        ssize_t n = write(*dest, buffer + written, size - written);
+
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        if (n == 0)
+            return -1;
+        written += (size_t)n;
+    }
+
+    return 0;
+#else
+    (void)buffer;
+    (void)size;
+    (void)data;
     return -1;
+#endif
 }
 
 /* 32 spaces (the maximum indentation size) */
