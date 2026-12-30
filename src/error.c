@@ -4,6 +4,7 @@
 void jsonp_error_init(json_error_t *error, const char *source) {
     if (error) {
         error->text[0] = '\0';
+        error->text[JSON_ERROR_TEXT_LENGTH - 1] = json_error_unknown;
         error->line = -1;
         error->column = -1;
         error->position = 0;
