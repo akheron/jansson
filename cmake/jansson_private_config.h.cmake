@@ -33,6 +33,11 @@
 #  define uint32_t @JSON_UINT32@
 #endif
 
+#cmakedefine HAVE_UINT64_T 1
+#ifndef HAVE_UINT64_T
+#  define uint64_t @JSON_UINT64@
+#endif
+
 #cmakedefine HAVE_UINT16_T 1
 #ifndef HAVE_UINT16_T
 #  define uint16_t @JSON_UINT16@

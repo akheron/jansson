@@ -94,27 +94,19 @@ int jsonp_strtod(strbuffer_t *strbuffer, double *out) {
 }
 
 #if DTOA_ENABLED
-/* see dtoa.c */
-char *dtoa_r(double dd, int mode, int ndigits, int *decpt, int *sign, char **rve,
-             char *buf, size_t blen);
-
 int jsonp_dtostr(char *buffer, size_t size, double value, int precision) {
     /* adapted from `format_float_short()` in
      * https://github.com/python/cpython/blob/2cf18a44303b6d84faa8ecffaecc427b53ae121e/Python/pystrtod.c#L969
      */
-    char digits[25];
-    char *digits_end;
-    int mode = precision == 0 ? 0 : 2;
+    char digits[DTOA_MAX_DIGITS];
     int decpt, sign, exp_len, exp = 0, use_exp = 0;
     int digits_len, vdigits_start, vdigits_end;
     char *p;
 
-    if (dtoa_r(value, mode, precision, &decpt, &sign, &digits_end, digits, 25) == NULL) {
-        // digits is too short => should not happen
+    digits_len = jsonp_dtoa(value, precision, digits, &decpt, &sign);
+    if (digits_len < 0)
         return -1;
-    }
 
-    digits_len = digits_end - digits;
     if (decpt <= -4 || decpt > 16) {
         use_exp = 1;
         exp = decpt - 1;
