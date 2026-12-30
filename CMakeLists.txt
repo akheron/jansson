@@ -547,6 +547,10 @@ if (NOT JANSSON_WITHOUT_TESTS)
       endif ()
    endforeach ()
 
+   if (USE_DTOA)
+      target_compile_definitions(test_number PRIVATE DTOA_ENABLED=1)
+   endif ()
+
    # Test harness for the suites tests.
    build_testprog(json_process ${CMAKE_CURRENT_SOURCE_DIR}/test/bin)
 
