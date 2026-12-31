@@ -109,9 +109,84 @@ static void test_bad_args(void) {
     json_get_alloc_funcs(NULL, NULL);
 }
 
+/*
+  An allocator with a byte budget, like oom_malloc above, that also puts a
+  guard area after every block so that a write past the end of an allocation
+  is noticed.
+*/
+
+#define GUARD_HEAD 16
+#define GUARD_TAIL 32
+
+static size_t guard_used = 0;
+static size_t guard_budget = 0;
+static int guard_overrun = 0;
+
+static void *guard_malloc(size_t size) {
+    unsigned char *block;
+
+    if (guard_used + size > guard_budget)
+        return NULL;
+
+    block = (unsigned char *)malloc(GUARD_HEAD + size + GUARD_TAIL);
+    if (!block)
+        return NULL;
+
+    guard_used += size;
+    *((size_t *)block) = size;
+    memset(block + GUARD_HEAD + size, 0x5a, GUARD_TAIL);
+
+    return block + GUARD_HEAD;
+}
+
+static void guard_free(void *ptr) {
+    unsigned char *block = (unsigned char *)ptr - GUARD_HEAD;
+    size_t size = *((size_t *)block);
+    size_t i;
+
+    for (i = 0; i < GUARD_TAIL; i++) {
+        if (block[GUARD_HEAD + size + i] != 0x5a)
+            guard_overrun = 1;
+    }
+
+    free(block);
+}
+
+/*
+  The decoder scans a token into a buffer that it grows as it goes and then
+  reads the token back from that buffer, so running out of memory in the
+  middle of a long token has to stop the scan.
+*/
+static void test_oom_load(void) {
+    const char *text = "{\"aaaaaaaaaaaaaaaaaaaa\": \"bbbbbbbbbbbbbbbbbbbb\"}";
+    json_t *json;
+    size_t budget;
+
+    json_set_alloc_funcs(guard_malloc, guard_free);
+
+    /* Raise the budget until the document parses, so that every allocation
+       the decoder makes gets to fail once. */
+    for (budget = 0; budget <= 4096; budget++) {
+        guard_used = 0;
+        guard_budget = budget;
+
+        json = json_loads(text, 0, NULL);
+        json_decref(json);
+
+        if (guard_overrun)
+            fail("decoding wrote past the end of an allocation");
+
+        if (json)
+            return;
+    }
+
+    fail("the document did not parse within the budget");
+}
+
 static void run_tests() {
     test_simple();
     test_secure_funcs();
     test_oom();
     test_bad_args();
+    test_oom_load();
 }
