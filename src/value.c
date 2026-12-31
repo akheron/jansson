@@ -185,7 +185,13 @@ int json_object_clear(json_t *json) {
         return -1;
 
     object = json_to_object(json);
+
+    /* Releasing the values can drop the last reference to json itself, which
+       would re-enter hashtable_clear on a half-cleared hashtable, so hold a
+       reference until the hashtable is consistent again. */
+    json_incref(json);
     hashtable_clear(&object->hashtable);
+    json_decref(json);
 
     return 0;
 }
@@ -496,6 +502,7 @@ json_t *json_array_get(const json_t *json, size_t index) {
 
 int json_array_set_new(json_t *json, size_t index, json_t *value) {
     json_array_t *array;
+    json_t *old;
 
     if (!value)
         return -1;
@@ -511,8 +518,11 @@ int json_array_set_new(json_t *json, size_t index, json_t *value) {
         return -1;
     }
 
-    json_decref(array->table[index]);
+    /* Releasing the old value can drop the last reference to the array, so
+       store the new value before doing it. */
+    old = array->table[index];
     array->table[index] = value;
+    json_decref(old);
 
     return 0;
 }
@@ -602,6 +612,7 @@ int json_array_insert_new(json_t *json, size_t index, json_t *value) {
 
 int json_array_remove(json_t *json, size_t index) {
     json_array_t *array;
+    json_t *value;
 
     if (!json_is_array(json))
         return -1;
@@ -610,13 +621,17 @@ int json_array_remove(json_t *json, size_t index) {
     if (index >= array->entries)
         return -1;
 
-    json_decref(array->table[index]);
+    value = array->table[index];
 
     /* If we're removing the last element, nothing has to be moved */
     if (index < array->entries - 1)
         array_move(array, index, index + 1, array->entries - index - 1);
 
     array->entries--;
+
+    /* Releasing the value can drop the last reference to the array, so do it
+       once the table and the entry count are consistent again. */
+    json_decref(value);
 
     return 0;
 }
@@ -629,10 +644,15 @@ int json_array_clear(json_t *json) {
         return -1;
     array = json_to_array(json);
 
+    /* Releasing the values can drop the last reference to json itself, so hold
+       a reference until the table and the entry count are consistent again. */
+    json_incref(json);
+
     for (i = 0; i < array->entries; i++)
         json_decref(array->table[i]);
 
     array->entries = 0;
+    json_decref(json);
     return 0;
 }
 

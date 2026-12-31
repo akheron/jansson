@@ -97,6 +97,7 @@ static int hashtable_do_del(hashtable_t *hashtable, const char *key, size_t key_
                             size_t hash) {
     pair_t *pair;
     bucket_t *bucket;
+    json_t *value;
     size_t index;
 
     index = hash & hashmask(hashtable->order);
@@ -117,10 +118,13 @@ static int hashtable_do_del(hashtable_t *hashtable, const char *key, size_t key_
 
     list_remove(&pair->list);
     list_remove(&pair->ordered_list);
-    json_decref(pair->value);
 
+    /* Releasing the value can drop the last reference to the object that owns
+       this hashtable, so finish updating the hashtable before doing it. */
+    value = pair->value;
     jsonp_free(pair);
     hashtable->size--;
+    json_decref(value);
 
     return 0;
 }
@@ -241,8 +245,12 @@ int hashtable_set(hashtable_t *hashtable, const char *key, size_t key_len,
     pair = hashtable_find_pair(hashtable, bucket, key, key_len, hash);
 
     if (pair) {
-        json_decref(pair->value);
+        /* Releasing the old value can drop the last reference to the object
+           that owns this hashtable, which frees pair, so store the new value
+           before doing it. */
+        json_t *old = pair->value;
         pair->value = value;
+        json_decref(old);
     } else {
         pair = init_pair(value, key, key_len, hash);
 
@@ -334,7 +342,8 @@ void *hashtable_iter_value(void *iter) {
 
 void hashtable_iter_set(void *iter, json_t *value) {
     pair_t *pair = ordered_list_to_pair((list_t *)iter);
+    json_t *old = pair->value;
 
-    json_decref(pair->value);
     pair->value = value;
+    json_decref(old);
 }
