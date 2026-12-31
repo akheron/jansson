@@ -175,7 +175,8 @@ enum json_error_code {
     json_error_duplicate_key,
     json_error_numeric_overflow,
     json_error_item_not_found,
-    json_error_index_out_of_range
+    json_error_index_out_of_range,
+    json_error_cannot_read_file
 };
 
 static JSON_INLINE enum json_error_code json_error_code(const json_error_t *e) {
