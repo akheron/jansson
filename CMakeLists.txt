@@ -137,6 +137,17 @@ else ()
       message (FATAL_ERROR "Could not detect a valid unsigned 32-bit integer type")
 endif ()
 
+check_type_size (uint64_t UINT64_T)
+if (HAVE_UINT64_T)
+   set (JSON_UINT64 uint64_t)
+elseif (HAVE_LONG_LONG_INT AND (LONG_LONG_INT EQUAL 8))
+   set (JSON_UINT64 "unsigned long long")
+elseif (HAVE___INT64)
+   set (JSON_UINT64 "unsigned __int64")
+elseif (USE_DTOA)
+      message (FATAL_ERROR "Could not detect a valid unsigned 64-bit integer type")
+endif ()
+
 check_type_size (uint16_t UINT16_T)
 check_type_size (__uint16 __UINT16)
 if (HAVE_UINT16_T)
@@ -546,6 +557,10 @@ if (NOT JANSSON_WITHOUT_TESTS)
              WORKING_DIRECTORY ${JANSSON_TEMP_DIR})
       endif ()
    endforeach ()
+
+   if (USE_DTOA)
+      target_compile_definitions(test_number PRIVATE DTOA_ENABLED=1)
+   endif ()
 
    # Test harness for the suites tests.
    build_testprog(json_process ${CMAKE_CURRENT_SOURCE_DIR}/test/bin)

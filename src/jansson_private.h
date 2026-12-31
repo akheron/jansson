@@ -84,6 +84,14 @@ void jsonp_error_vset(json_error_t *error, int line, int column, size_t position
 int jsonp_strtod(strbuffer_t *strbuffer, double *out);
 int jsonp_dtostr(char *buffer, size_t size, double value, int prec);
 
+/* Write the significant digits of a finite value to digits, without trailing
+   zeros or a terminating NUL, and return their count or -1 on error. The absolute
+   value is 0.DIGITS * 10^decpt, and sign is 1 if the value is negative. precision
+   is the maximum count, at most DTOA_MAX_DIGITS. If it is 0, write the fewest
+   digits that are read back as the same value. */
+#define DTOA_MAX_DIGITS 31
+int jsonp_dtoa(double value, int precision, char *digits, int *decpt, int *sign);
+
 /* Wrappers for custom memory functions */
 void *jsonp_malloc(size_t size) JANSSON_ATTRS((warn_unused_result));
 void *jsonp_realloc(void *ptr, size_t originalSize, size_t newSize)
