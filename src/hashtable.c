@@ -143,8 +143,12 @@ static int hashtable_do_rehash(hashtable_t *hashtable) {
     size_t i, index, new_size, new_order;
     struct hashtable_bucket *new_buckets;
 
+    if (hashtable->order >= sizeof(size_t) * 8 - 1)
+        return -1;
     new_order = hashtable->order + 1;
     new_size = hashsize(new_order);
+    if (new_size > (size_t)(-1) / sizeof(bucket_t))
+        return -1;
 
     new_buckets = jsonp_malloc(new_size * sizeof(bucket_t));
     if (!new_buckets)

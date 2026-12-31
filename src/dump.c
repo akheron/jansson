@@ -352,6 +352,8 @@ static int do_dump(const json_t *json, size_t flags, int depth, hashtable_t *par
                 size_t size, i;
 
                 size = json_object_size(json);
+                if (size > (size_t)(-1) / sizeof(struct key_len))
+                    return -1;
                 keys = jsonp_malloc(size * sizeof(struct key_len));
                 if (!keys)
                     return -1;
