@@ -205,6 +205,21 @@ static void encode_nul_byte() {
     json_decref(json);
 }
 
+static void dump_sorted_keys_with_nul() {
+    json_t *object = json_object();
+    char *result;
+
+    json_object_setn_new(object, "a\0z", 3, json_integer(3));
+    json_object_set_new(object, "a", json_integer(1));
+    json_object_setn_new(object, "a\0b", 3, json_integer(2));
+    result = json_dumps(object, JSON_SORT_KEYS | JSON_COMPACT);
+    if (!result || strcmp(result, "{\"a\":1,\"a\\u0000b\":2,\"a\\u0000z\":3}"))
+        fail("sorted keys with embedded NUL bytes lost their values");
+
+    free(result);
+    json_decref(object);
+}
+
 static void encode_unicode_escapes() {
     json_t *json = json_string("\x1f\xe4\xb8\xad\xf0\x90\x80\x80\xf4\x8f\xbf\xbf");
     char *result = json_dumps(json, JSON_ENCODE_ANY | JSON_ENSURE_ASCII);
@@ -409,6 +424,7 @@ static void run_tests() {
     escape_slashes();
     encode_nul_byte();
     encode_unicode_escapes();
+    dump_sorted_keys_with_nul();
     dump_file();
     dumpb();
     dumpfd();

@@ -375,7 +375,7 @@ static int do_dump(const json_t *json, size_t flags, int depth, hashtable_t *par
                     json_t *value;
 
                     key = &keys[i];
-                    value = json_object_getn(json, key->key, key->len);
+                    value = json_object_iter_value(json_object_key_to_iter(key->key));
                     assert(value);
 
                     if (dump_string(key->key, key->len, dump, data, flags) ||
