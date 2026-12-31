@@ -224,6 +224,32 @@ static void error_code() {
         fail("json_loads returned incorrect error code");
 }
 
+static void error_code_unset() {
+    json_t *json;
+    json_error_t error;
+
+    /* A json_error_t is normally allocated on the stack, so the byte that
+       carries the error code holds garbage until jansson writes it.  Fill the
+       struct with a non-zero value to make the check deterministic. */
+    memset(&error, 'X', sizeof(error));
+
+    json = json_loads("[1, 2, 3]", 0, &error);
+    if (json == NULL)
+        fail("json_loads failed for valid input");
+    if (json_error_code(&error) != json_error_unknown)
+        fail("json_loads did not reset the error code");
+    json_decref(json);
+
+    memset(&error, 'X', sizeof(error));
+
+    json = json_loadb("[1, 2, 3]", 9, 0, &error);
+    if (json == NULL)
+        fail("json_loadb failed for valid input");
+    if (json_error_code(&error) != json_error_unknown)
+        fail("json_loadb did not reset the error code");
+    json_decref(json);
+}
+
 static void run_tests() {
     file_not_found();
     very_long_file_name();
@@ -235,4 +261,5 @@ static void run_tests() {
     load_wrong_args();
     position();
     error_code();
+    error_code_unset();
 }
