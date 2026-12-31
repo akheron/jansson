@@ -31,6 +31,32 @@ static size_t greedy_reader(void *buf, size_t buflen, void *arg) {
     }
 }
 
+/* A callback that writes at most buflen bytes but reports a byte count
+   larger than the buffer it was handed. json_load_callback() must not read
+   past its internal buffer when fed such a count. */
+static size_t overreporting_reader(void *buf, size_t buflen, void *arg) {
+    int *called = arg;
+    if (*called)
+        return 0;
+    *called = 1;
+    memset(buf, ' ', buflen);
+    return buflen + 4096;
+}
+
+static void test_overreporting_callback() {
+    json_t *json;
+    json_error_t error;
+    int called = 0;
+
+    /* Only whitespace is produced, so decoding fails cleanly; the point is
+       that no read runs past the internal buffer while getting there. */
+    json = json_load_callback(overreporting_reader, &called, JSON_DECODE_ANY, &error);
+    if (json) {
+        json_decref(json);
+        fail("json_load_callback accepted whitespace-only input");
+    }
+}
+
 static void run_tests() {
     struct my_source s;
     json_t *json;
@@ -74,4 +100,6 @@ static void run_tests() {
         fail("json_load_callback returned an invalid error message for a NULL "
              "load callback");
     }
+
+    test_overreporting_callback();
 }
