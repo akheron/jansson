@@ -401,6 +401,25 @@ static void dump_key_invalid_utf8() {
     json_decref(json);
 }
 
+static void dump_sorted_keys() {
+    json_t *json = json_object();
+    char *result;
+
+    /* Keys that are prefixes of each other, and a key whose length is not
+       strlen(), are ordered by the key length comparison in compare_keys. */
+    json_object_set_new_nocheck(json, "ab", json_integer(2));
+    json_object_set_new_nocheck(json, "a", json_integer(1));
+    json_object_set_new_nocheck(json, "", json_integer(0));
+    json_object_setn_new_nocheck(json, "a\0b", 3, json_integer(3));
+
+    result = json_dumps(json, JSON_SORT_KEYS);
+    if (!result || strcmp(result, "{\"\": 0, \"a\": 1, \"a\\u0000b\": 3, \"ab\": 2}"))
+        fail("json_dumps didn't sort object keys by length");
+
+    free(result);
+    json_decref(json);
+}
+
 static void run_tests() {
     encode_null();
     encode_twice();
@@ -416,4 +435,5 @@ static void run_tests() {
     max_depth();
     dump_key_out_of_memory();
     dump_key_invalid_utf8();
+    dump_sorted_keys();
 }
