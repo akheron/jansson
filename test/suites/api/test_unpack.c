@@ -8,6 +8,7 @@
 
 #include "util.h"
 #include <jansson.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -262,6 +263,46 @@ static void run_tests() {
 
     json_decref(j);
     json_decref(j2);
+
+    /* integer out of range for int */
+    j = json_integer(INT_MAX);
+    if (json_unpack_ex(j, &error, 0, "i", &i1) || i1 != INT_MAX)
+        fail("json_unpack INT_MAX failed");
+    json_decref(j);
+
+    j = json_integer(INT_MIN);
+    if (json_unpack_ex(j, &error, 0, "i", &i1) || i1 != INT_MIN)
+        fail("json_unpack INT_MIN failed");
+    json_decref(j);
+
+#if JSON_INTEGER_IS_LONG_LONG
+    j = json_integer((json_int_t)INT_MAX + 1);
+    if (!json_unpack_ex(j, &error, 0, "i"))
+        fail("json_unpack failed to catch integer out of range for int");
+    check_error(json_error_numeric_overflow, "Integer value out of range for int",
+                "<validation>", 1, 1, 1);
+
+    if (!json_unpack_ex(j, &error, JSON_VALIDATE_ONLY, "i"))
+        fail("json_unpack failed to catch integer out of range for int");
+    check_error(json_error_numeric_overflow, "Integer value out of range for int",
+                "<validation>", 1, 1, 1);
+    json_decref(j);
+
+    j = json_integer((json_int_t)INT_MIN - 1);
+    if (!json_unpack_ex(j, &error, 0, "i"))
+        fail("json_unpack failed to catch integer out of range for int");
+    check_error(json_error_numeric_overflow, "Integer value out of range for int",
+                "<validation>", 1, 1, 1);
+    json_decref(j);
+
+    j = json_pack("{sI}", "bar", (json_int_t)INT_MAX + 1);
+    if (!json_unpack_ex(j, &error, 0, "{si}", "bar"))
+        fail("json_unpack failed to catch integer out of range for int in object");
+    check_error(json_error_numeric_overflow,
+                "Integer value out of range for int for key bar", "<validation>", 1, 3,
+                3);
+    json_decref(j);
+#endif
 
     /* invalid types in objects */
     j = json_pack("{si}", "bar", 42);
