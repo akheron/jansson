@@ -399,8 +399,12 @@ static json_t *json_object_copy(json_t *object) {
     if (!result)
         return NULL;
 
-    json_object_keylen_foreach(object, key, key_len, value)
-        json_object_setn_nocheck(result, key, key_len, value);
+    json_object_keylen_foreach(object, key, key_len, value) {
+        if (json_object_setn_nocheck(result, key, key_len, value)) {
+            json_decref(result);
+            return NULL;
+        }
+    }
 
     return result;
 }
@@ -685,8 +689,12 @@ static json_t *json_array_copy(json_t *array) {
     if (!result)
         return NULL;
 
-    for (i = 0; i < json_array_size(array); i++)
-        json_array_append(result, json_array_get(array, i));
+    for (i = 0; i < json_array_size(array); i++) {
+        if (json_array_append(result, json_array_get(array, i))) {
+            json_decref(result);
+            return NULL;
+        }
+    }
 
     return result;
 }
