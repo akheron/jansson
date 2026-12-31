@@ -196,8 +196,8 @@ Released 2018-02-09
   - Add `json_pack()` format specifiers s*, o* and O* for values that
     can be omitted if null (#339).
 
-  - Add `json_error_code()` to retrieve numeric error codes (#365, #380,
-    #381).
+  - Add :ref:`json_error_code() <json-error-code-function>` to retrieve
+    numeric error codes (#365, #380, #381).
 
   - Enable thread safety for `json_dump()` on all systems.  Enable thread
     safe `json_decref()` and `json_incref()` for modern compilers (#389).

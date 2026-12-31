@@ -231,7 +231,7 @@ documentation, invoke::
 
    make html
 
-and point your browser to ``doc/_build/html/index.html``. Sphinx_ 1.0
+and point your browser to ``doc/_build/html/index.html``. Sphinx_ 3.2
 or newer is required to generate the documentation.
 
 .. _reStructuredText: http://docutils.sourceforge.net/rst.html
