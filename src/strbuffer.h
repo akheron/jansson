@@ -12,7 +12,7 @@
 #include <stdlib.h>
 
 typedef struct {
-    char *value;
+    char *JANSSON_COUNTED(size) value;
     size_t length; /* bytes used */
     size_t size;   /* bytes allocated */
 } strbuffer_t;
@@ -28,7 +28,8 @@ const char *strbuffer_value(const strbuffer_t *strbuff);
 char *strbuffer_steal_value(strbuffer_t *strbuff);
 
 int strbuffer_append_byte(strbuffer_t *strbuff, char byte);
-int strbuffer_append_bytes(strbuffer_t *strbuff, const char *data, size_t size);
+int strbuffer_append_bytes(strbuffer_t *strbuff, const char *JANSSON_COUNTED(size) data,
+                           size_t size);
 
 char strbuffer_pop(strbuffer_t *strbuff);
 

@@ -45,6 +45,29 @@ extern "C" {
 #define JANSSON_ATTRS(x)
 #endif
 
+/*
+ * Optional bounds annotations for Clang's -fbounds-safety.
+ *
+ * JANSSON_COUNTED(n) expands to an attribute only when the compiler is
+ * building with -fbounds-safety (__has_feature(bounds_safety)) *and*
+ * JANSSON_ENABLE_BOUNDS_SAFETY_ANNOTATIONS is defined. Otherwise it expands
+ * to nothing, so ordinary builds and the ABI are unchanged. Applications
+ * keep the historical prototypes unless they opt in.
+ *
+ * The attribute is Clang's counted_by_or_null, because these functions
+ * already accept a NULL pointer and report an error for it.
+ */
+#ifndef JANSSON_COUNTED
+#if defined(__has_feature)
+#if __has_feature(bounds_safety) && defined(JANSSON_ENABLE_BOUNDS_SAFETY_ANNOTATIONS)
+#define JANSSON_COUNTED(n) __attribute__((__counted_by_or_null__(n)))
+#endif
+#endif
+#ifndef JANSSON_COUNTED
+#define JANSSON_COUNTED(n)
+#endif
+#endif
+
 /* types */
 
 typedef enum {
@@ -95,9 +118,9 @@ typedef long json_int_t;
 json_t *json_object(void);
 json_t *json_array(void);
 json_t *json_string(const char *value);
-json_t *json_stringn(const char *value, size_t len);
+json_t *json_stringn(const char *JANSSON_COUNTED(len) value, size_t len);
 json_t *json_string_nocheck(const char *value);
-json_t *json_stringn_nocheck(const char *value, size_t len);
+json_t *json_stringn_nocheck(const char *JANSSON_COUNTED(len) value, size_t len);
 json_t *json_integer(json_int_t value);
 json_t *json_real(double value);
 json_t *json_true(void);
@@ -188,15 +211,17 @@ void json_object_seed(size_t seed);
 size_t json_object_size(const json_t *object);
 json_t *json_object_get(const json_t *object, const char *key)
     JANSSON_ATTRS((warn_unused_result));
-json_t *json_object_getn(const json_t *object, const char *key, size_t key_len)
-    JANSSON_ATTRS((warn_unused_result));
+json_t *json_object_getn(const json_t *object, const char *JANSSON_COUNTED(key_len) key,
+                         size_t key_len) JANSSON_ATTRS((warn_unused_result));
 int json_object_set_new(json_t *object, const char *key, json_t *value);
-int json_object_setn_new(json_t *object, const char *key, size_t key_len, json_t *value);
+int json_object_setn_new(json_t *object, const char *JANSSON_COUNTED(key_len) key,
+                         size_t key_len, json_t *value);
 int json_object_set_new_nocheck(json_t *object, const char *key, json_t *value);
-int json_object_setn_new_nocheck(json_t *object, const char *key, size_t key_len,
-                                 json_t *value);
+int json_object_setn_new_nocheck(json_t *object, const char *JANSSON_COUNTED(key_len) key,
+                                 size_t key_len, json_t *value);
 int json_object_del(json_t *object, const char *key);
-int json_object_deln(json_t *object, const char *key, size_t key_len);
+int json_object_deln(json_t *object, const char *JANSSON_COUNTED(key_len) key,
+                     size_t key_len);
 int json_object_clear(json_t *object);
 int json_object_update(json_t *object, json_t *other);
 int json_object_update_existing(json_t *object, json_t *other);
@@ -249,8 +274,9 @@ static JSON_INLINE int json_object_set(json_t *object, const char *key, json_t *
     return json_object_set_new(object, key, json_incref(value));
 }
 
-static JSON_INLINE int json_object_setn(json_t *object, const char *key, size_t key_len,
-                                        json_t *value) {
+static JSON_INLINE int json_object_setn(json_t *object,
+                                        const char *JANSSON_COUNTED(key_len) key,
+                                        size_t key_len, json_t *value) {
     return json_object_setn_new(object, key, key_len, json_incref(value));
 }
 
@@ -259,7 +285,8 @@ static JSON_INLINE int json_object_set_nocheck(json_t *object, const char *key,
     return json_object_set_new_nocheck(object, key, json_incref(value));
 }
 
-static JSON_INLINE int json_object_setn_nocheck(json_t *object, const char *key,
+static JSON_INLINE int json_object_setn_nocheck(json_t *object,
+                                                const char *JANSSON_COUNTED(key_len) key,
                                                 size_t key_len, json_t *value) {
     return json_object_setn_new_nocheck(object, key, key_len, json_incref(value));
 }
@@ -315,9 +342,10 @@ double json_real_value(const json_t *real);
 double json_number_value(const json_t *json);
 
 int json_string_set(json_t *string, const char *value);
-int json_string_setn(json_t *string, const char *value, size_t len);
+int json_string_setn(json_t *string, const char *JANSSON_COUNTED(len) value, size_t len);
 int json_string_set_nocheck(json_t *string, const char *value);
-int json_string_setn_nocheck(json_t *string, const char *value, size_t len);
+int json_string_setn_nocheck(json_t *string, const char *JANSSON_COUNTED(len) value,
+                             size_t len);
 int json_integer_set(json_t *integer, json_int_t value);
 int json_real_set(json_t *real, double value);
 
@@ -365,8 +393,8 @@ typedef size_t (*json_load_callback_t)(void *buffer, size_t buflen, void *data);
 
 json_t *json_loads(const char *input, size_t flags, json_error_t *error)
     JANSSON_ATTRS((warn_unused_result));
-json_t *json_loadb(const char *buffer, size_t buflen, size_t flags, json_error_t *error)
-    JANSSON_ATTRS((warn_unused_result));
+json_t *json_loadb(const char *JANSSON_COUNTED(buflen) buffer, size_t buflen,
+                   size_t flags, json_error_t *error) JANSSON_ATTRS((warn_unused_result));
 json_t *json_loadf(FILE *input, size_t flags, json_error_t *error)
     JANSSON_ATTRS((warn_unused_result));
 json_t *json_loadfd(int input, size_t flags, json_error_t *error)
@@ -392,7 +420,8 @@ json_t *json_load_callback(json_load_callback_t callback, void *data, size_t fla
 typedef int (*json_dump_callback_t)(const char *buffer, size_t size, void *data);
 
 char *json_dumps(const json_t *json, size_t flags) JANSSON_ATTRS((warn_unused_result));
-size_t json_dumpb(const json_t *json, char *buffer, size_t size, size_t flags);
+size_t json_dumpb(const json_t *json, char *JANSSON_COUNTED(size) buffer, size_t size,
+                  size_t flags);
 int json_dumpf(const json_t *json, FILE *output, size_t flags);
 int json_dumpfd(const json_t *json, int output, size_t flags);
 int json_dump_file(const json_t *json, const char *path, size_t flags);
